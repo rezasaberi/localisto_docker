@@ -1,0 +1,63 @@
+FROM php:8.3-fpm@sha256:e8d97ebb4e9c47c71993ed9367a96374c2d033facf16ff2e930e4e4a7c06ca6f
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    curl \
+    unzip \
+    zip \
+    libpq-dev \
+    libonig-dev \
+    libxml2-dev \
+    libzip-dev \
+    libpng-dev \
+    libjpeg62-turbo-dev \
+    libfreetype6-dev \
+    libicu-dev \
+    libmagickwand-dev \
+    librabbitmq-dev \
+    pkg-config \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j"$(nproc)" \
+        bcmath \
+        exif \
+        gd \
+        intl \
+        mbstring \
+        opcache \
+        pcntl \
+        pdo \
+        pdo_mysql \
+        pdo_pgsql \
+        soap \
+        sockets \
+        zip \
+    && pecl install imagick-3.8.1 \
+    && pecl install redis-6.3.0 \
+    && pecl install amqp-2.2.0 \
+    && docker-php-ext-enable imagick redis amqp \
+    && apt-get purge -y --auto-remove pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=composer:2@sha256:50ea4d33fdcde1adb0f045547295faa1548b33872e5f789dae5b02ce2fb5de93 /usr/bin/composer /usr/bin/composer
+
+WORKDIR /var/www
+
+COPY backend/ /var/www/
+
+RUN mkdir -p \
+            storage/app/private \
+            storage/app/public \
+            storage/framework/cache/data \
+            storage/framework/sessions \
+            storage/framework/views \
+            storage/logs \
+            bootstrap/cache \
+        && APP_ENV=production DB_CONNECTION=sqlite DB_DATABASE=:memory: composer install \
+            --no-dev \
+            --prefer-dist \
+            --no-interaction \
+            --no-progress \
+            --optimize-autoloader \
+    && chown -R www-data:www-data storage bootstrap/cache
+
+CMD ["php-fpm"]

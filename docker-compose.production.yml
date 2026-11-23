@@ -1,0 +1,170 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  php:
+    image: localisto-php:${IMAGE_TAG:?Set IMAGE_TAG to a release identifier}
+    build:
+      context: ..
+      dockerfile: docker/php/Dockerfile.production
+    env_file:
+      - ../backend/.env
+    volumes:
+      - app_storage:/var/www/storage
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - localisto
+    restart: unless-stopped
+    logging: *default-logging
+    cpus: 0.75
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  reverb:
+    image: localisto-php:${IMAGE_TAG:?Set IMAGE_TAG to a release identifier}
+    env_file:
+      - ../backend/.env
+    command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
+    volumes:
+      - app_storage:/var/www/storage
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - localisto
+    restart: unless-stopped
+    logging: *default-logging
+    cpus: 0.5
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 8080) ? 0 : 1);"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  queue:
+    image: localisto-php:${IMAGE_TAG:?Set IMAGE_TAG to a release identifier}
+    env_file:
+      - ../backend/.env
+    command: ["php", "artisan", "queue:work", "--sleep=3", "--tries=3", "--timeout=60"]
+    volumes:
+      - app_storage:/var/www/storage
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - localisto
+    restart: unless-stopped
+    stop_grace_period: 70s
+    logging: *default-logging
+    cpus: 0.75
+    mem_limit: 512m
+
+  mysql:
+    image: mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+    restart: unless-stopped
+    logging: *default-logging
+    cpus: 1.0
+    mem_limit: 1536m
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - localisto
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin --protocol=TCP ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 20s
+      retries: 10
+      start_period: 90s
+
+  redis:
+    image: redis:7@sha256:2e3eb11462c4e3759e6972678dd051d150ff54b1e60714b3c33b701260172a90
+    env_file:
+      - ../backend/.env
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_PASSWORD" != "null" ]; then
+          exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+        fi
+        exec redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - localisto
+    restart: unless-stopped
+    logging: *default-logging
+    cpus: 0.25
+    mem_limit: 256m
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          if [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_PASSWORD" != "null" ]; then
+            REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG;
+          else
+            redis-cli ping | grep -q PONG;
+          fi
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  nginx:
+    image: localisto-nginx:${IMAGE_TAG:?Set IMAGE_TAG to a release identifier}
+    build:
+      context: ..
+      dockerfile: docker/nginx/Dockerfile.production
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - app_storage:/var/www/storage:ro
+      - nginx_certs:/etc/nginx/certs
+    depends_on:
+      php:
+        condition: service_healthy
+    networks:
+      - localisto
+    restart: unless-stopped
+    logging: *default-logging
+    cpus: 0.25
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider --header='Host: localisto.local' http://127.0.0.1/frontend/stores.html"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  app_storage:
+  mysql_data:
+  redis_data:
+  nginx_certs:
+
+networks:
+  localisto:

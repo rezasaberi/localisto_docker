@@ -1,47 +1,53 @@
+
 FROM php:8.3-fpm
 
-# Install system dependencies and libraries
-RUN apt-get update && apt-get install -y \
-    git nano vim net-tools curl zip unzip \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    curl \
+    unzip \
+    zip \
     libpq-dev \
     libonig-dev \
     libxml2-dev \
     libzip-dev \
     libpng-dev \
-    libjpeg-dev \
+    libjpeg62-turbo-dev \
     libfreetype6-dev \
-    libssl-dev \
     libicu-dev \
     libmagickwand-dev \
     librabbitmq-dev \
     pkg-config \
-    default-mysql-client \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install \
+    && docker-php-ext-install -j"$(nproc)" \
         bcmath \
         exif \
-        pcntl \
         gd \
+        intl \
         mbstring \
         opcache \
+        pcntl \
         pdo \
-        pdo_pgsql \
         pdo_mysql \
+        pdo_pgsql \
         soap \
-        zip \
-        intl \
         sockets \
+        zip \
     && pecl install imagick \
-    && pecl install amqp \
     && pecl install redis \
-    && pecl install xdebug \
-    && docker-php-ext-enable imagick amqp redis xdebug
+    && pecl install amqp \
+    && docker-php-ext-enable imagick redis amqp \
+    && apt-get purge -y --auto-remove pkg-config \
+    && rm -rf /var/lib/apt/lists/*
 
-# Install Composer
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /var/www
 
-# Set permissions
-RUN chown -R www-data:www-data /var/www \
-    && chmod -R 755 /var/www
+RUN mkdir -p \
+    /var/www/storage \
+    /var/www/bootstrap/cache \
+    && chown -R www-data:www-data \
+        /var/www/storage \
+        /var/www/bootstrap/cache
+
+CMD ["php-fpm"]
