@@ -1,0 +1,13 @@
+FROM certbot/certbot:v4.0.0@sha256:b4aca0640101294a33b56f44177daaba1d208a250f0e86e84a5033fc1b53bf9f
+
+COPY docker/certbot/entrypoint.sh /usr/local/bin/localisto-certbot-entrypoint
+COPY docker/certbot/publish-certificates.sh /usr/local/bin/localisto-publish-certificates
+
+RUN sed -i 's/\r$//' \
+        /usr/local/bin/localisto-certbot-entrypoint \
+        /usr/local/bin/localisto-publish-certificates \
+    && chmod +x \
+        /usr/local/bin/localisto-certbot-entrypoint \
+        /usr/local/bin/localisto-publish-certificates
+
+ENTRYPOINT ["/usr/local/bin/localisto-certbot-entrypoint"]

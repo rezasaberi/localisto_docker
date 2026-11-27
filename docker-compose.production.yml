@@ -6,7 +6,8 @@ x-logging: &default-logging
 
 services:
   php:
-    image: localisto-php:${IMAGE_TAG:?Set IMAGE_TAG to a release identifier}
+    container_name: php_localisto
+    image: localisto-php:${IMAGE_TAG}
     build:
       context: ..
       dockerfile: docker/php/Dockerfile.production
@@ -14,6 +15,7 @@ services:
       - ../backend/.env
     volumes:
       - app_storage:/var/www/storage
+      - app_public_build:/var/www/public/build
     depends_on:
       mysql:
         condition: service_healthy
@@ -33,7 +35,8 @@ services:
       start_period: 10s
 
   reverb:
-    image: localisto-php:${IMAGE_TAG:?Set IMAGE_TAG to a release identifier}
+    container_name: reverb_localisto
+    image: localisto-php:${IMAGE_TAG}
     env_file:
       - ../backend/.env
     command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
@@ -58,7 +61,8 @@ services:
       start_period: 10s
 
   queue:
-    image: localisto-php:${IMAGE_TAG:?Set IMAGE_TAG to a release identifier}
+    container_name: queue_localisto
+    image: localisto-php:${IMAGE_TAG}
     env_file:
       - ../backend/.env
     command: ["php", "artisan", "queue:work", "--sleep=3", "--tries=3", "--timeout=60"]
@@ -78,7 +82,10 @@ services:
     mem_limit: 512m
 
   mysql:
+    container_name: mysql_localisto
     image: mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+    ports:
+      - "127.0.0.1:3306:3306"
     restart: unless-stopped
     logging: *default-logging
     cpus: 1.0
@@ -100,6 +107,7 @@ services:
       start_period: 90s
 
   redis:
+    container_name: redis_localisto
     image: redis:7@sha256:2e3eb11462c4e3759e6972678dd051d150ff54b1e60714b3c33b701260172a90
     env_file:
       - ../backend/.env
@@ -134,7 +142,8 @@ services:
       start_period: 10s
 
   nginx:
-    image: localisto-nginx:${IMAGE_TAG:?Set IMAGE_TAG to a release identifier}
+    container_name: nginx_localisto
+    image: localisto-nginx:${IMAGE_TAG}
     build:
       context: ..
       dockerfile: docker/nginx/Dockerfile.production
@@ -143,7 +152,9 @@ services:
       - "443:443"
     volumes:
       - app_storage:/var/www/storage:ro
+      - app_public_build:/var/www/public/build:ro
       - nginx_certs:/etc/nginx/certs
+      - certbot_webroot:/var/www/certbot:ro
     depends_on:
       php:
         condition: service_healthy
@@ -154,17 +165,44 @@ services:
     cpus: 0.25
     mem_limit: 128m
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider --header='Host: localisto.local' http://127.0.0.1/frontend/stores.html"]
+      test: ["CMD-SHELL", "wget -q --spider --header='Host: localisto.net' http://127.0.0.1/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
 
+  certbot:
+    container_name: certbot_localisto
+    image: localisto-certbot:${IMAGE_TAG}
+    build:
+      context: ..
+      dockerfile: docker/certbot/Dockerfile.production
+    env_file:
+      - ../backend/.env
+    environment:
+      CERTBOT_EMAIL: ${CERTBOT_EMAIL:?Set CERTBOT_EMAIL in backend/.env}
+    volumes:
+      - letsencrypt_data:/etc/letsencrypt
+      - certbot_webroot:/var/www/certbot
+      - nginx_certs:/etc/nginx/certs
+    depends_on:
+      nginx:
+        condition: service_healthy
+    networks:
+      - localisto
+    restart: unless-stopped
+    logging: *default-logging
+    cpus: 0.1
+    mem_limit: 128m
+
 volumes:
   app_storage:
+  app_public_build:
   mysql_data:
   redis_data:
   nginx_certs:
+  letsencrypt_data:
+  certbot_webroot:
 
 networks:
   localisto:

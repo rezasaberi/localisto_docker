@@ -1,0 +1,66 @@
+name: Deploy Localisto Docker
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.LOCALISTO_SSH_PRIVATE_KEY }}
+
+      - name: Verify SSH key is loaded
+        run: ssh-add -l
+
+      - name: Add LOCALISTO to known_hosts
+        run: |
+          set -Eeuo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -p ${{ secrets.LOCALISTO_SSH_PORT }} \
+            ${{ secrets.LOCALISTO_SSH_HOST }} >> ~/.ssh/known_hosts
+
+      - name: Rebuild and deploy production containers
+        env:
+          HOST: ${{ secrets.LOCALISTO_SSH_HOST }}
+          USER: ${{ secrets.LOCALISTO_SSH_USER }}
+          PORT: ${{ secrets.LOCALISTO_SSH_PORT }}
+        run: |
+          set -Eeuo pipefail
+          ssh -T \
+            -o BatchMode=yes \
+            -o PreferredAuthentications=publickey \
+            -p "$PORT" "$USER@$HOST" << 'EOF'
+            set -Eeuo pipefail
+            exec 9>/tmp/deploy-localisto-docker.lock
+            if ! flock -n 9; then
+              echo "Another Localisto Docker deployment is already running." >&2
+              exit 1
+            fi
+
+            cd /opt/localisto/docker
+            git fetch --prune origin
+            git reset --hard origin/master
+
+            if [ ! -f ../backend/.env ]; then
+              echo "backend/.env file missing!" >&2
+              exit 1
+            fi
+
+            IMAGE_TAG="$(git rev-parse --short=12 HEAD)"
+            export IMAGE_TAG
+            compose() {
+              docker compose -f docker-compose.production.yml \
+                --env-file ../backend/.env "$@"
+            }
+
+            echo "Building production images for commit $IMAGE_TAG..."
+            compose build
+
+            echo "Starting production containers..."
+            compose up -d
+
+            echo "Docker deployment completed!"
+          EOF
