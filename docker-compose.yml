@@ -1,3 +1,9 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   php:
     container_name: php_localisto
@@ -17,6 +23,7 @@ services:
     networks:
       - localisto
     restart: unless-stopped
+    logging: *default-logging
     healthcheck:
       test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
       interval: 10s
@@ -44,6 +51,7 @@ services:
     networks:
       - localisto
     restart: unless-stopped
+    logging: *default-logging
     healthcheck:
       test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 8080) ? 0 : 1);"]
       interval: 10s
@@ -72,11 +80,13 @@ services:
       - localisto
     restart: unless-stopped
     stop_grace_period: 70s
+    logging: *default-logging
 
   mysql:
     image: mysql:8.0
     container_name: mysql_localisto
     restart: unless-stopped
+    logging: *default-logging
     environment:
       MYSQL_DATABASE: ${DB_DATABASE}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
@@ -111,6 +121,7 @@ services:
     networks:
       - localisto
     restart: unless-stopped
+    logging: *default-logging
     healthcheck:
       test:
         - CMD-SHELL
@@ -146,6 +157,7 @@ services:
     networks:
       - localisto
     restart: unless-stopped
+    logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider --header='Host: localisto.local' http://127.0.0.1/frontend/stores.html"]
       interval: 30s
